@@ -1,0 +1,167 @@
+---
+title: "Lab 1: $K$-Nearest Neighbors"
+author: Jun Kang
+date: 2024-01-29
+output:
+  html_document: default
+  pdf_document: default
+---
+
+
+# Introduction
+
+In this lab, we will use the $K$-Nearest Neighbors method to perform classification. We will be working with the famous `iris` data set which consists of four measurements (in centimeters) for 150 plants belonging to three species of iris. This data set was first published in a 1936 paper by English statistician Ronald Fisher. In that paper, multivariate linear models were applied to classify these plants. Of course, back then, model fitting was an extremely laborious process that was done without the aid of calculators or statistical software. To access this data first load the `datasets` package and then load the data set with the command `data(iris)`.
+
+
+
+
+# $K$-nearest neighbors
+
+The $K$-nearest neighbors method is based on the simple idea that obervations that are "close" to each other are likely to belong to the same class. There are many ways to define the distance between two observations, but usually we think of an observation with $n$ numerical predictors as a point inside an $n$-dimensional Euclidean space. The distance between two observations is then just the usual Euclidean distance,
+
+$$d(x,y) = \sqrt{(x_1 - y_1)^2 + (x_2 - y_2)^2 + \ldots + (x_n - y_n)^2  }.$$
+
+
+```{r include=FALSE}
+#You can load any packages you need here
+library(dplyr)
+library(datasets)
+library(ggplot2)
+library(class)
+```
+
+1) Import the `iris` data set and any packages you need.
+We would like to visualize the $K$-nearest neighbor method in two dimensions so create a data set called `iris2` that consists of 
+the columns `Sepal.Width`, `Petal.Width`, and the `Species` labels.
+
+```{r}
+data("iris")
+
+iris2 <- iris %>% select(Sepal.Width, Petal.Width, Species)
+```
+
+
+2) Uncomment and run the following code to create a`train` set consisting of 60% of the data in `iris2` and a `test` consisting of the remaining 40% of the data. **IMPORTANT: Note that we sampled so that each species is represented proportionally in the training and test sets!** 
+
+```{r}
+ss <- c(1:30, 51:80, 101:130)
+train <- iris2[ss, ]
+test <- iris2[-ss, ]
+```
+
+3) Plot the points in `train` in the xy-plane colored by the `Species` labels.
+
+```{r}
+plot(train$Sepal.Width, train$Petal.Width , col = train$Species)
+```
+
+As the name suggests, the $K$-nearest neighbors (KNN) method classifies a point based on the classification of the observations in the training set that are nearest to that point. If 
+$K > 1$, then the neighbors essentially "vote" on the classification of the point. 
+
+4) Based on your graph, if $K = 1$, how would KNN classify a flower that had sepal width 3cm and petal width 1cm? (Note, if you use the `plot()` command in base R, the colors are ordered black, red, green.)
+
+<span style="color:blue">
+A flower that had sepal width 3cm and petal width 1cm would be classified as "red." Because it is close to red dots.
+</span>
+
+
+5) Just to verify that we are correct, find the sepal width, petal width, and species of the observation in `train` that would be closest to a flower with sepal width 3cm and petal width 1cm. 
+(Hint: There are a lot of ways you could do this. One way is to use `apply()` and apply `function(x){sum((as.numeric(x[1:2])- c(3,1))^2)` to each row. This computes the Euclidean distance from each row to the point (3,1).
+
+
+```{r}
+s = function(x){sum((as.numeric(x[1:2])- c(3,1))^2)}
+sort(apply(train, MARGIN = 1, s))
+```
+
+<span style="color:blue">
+The closest point is 74, which has sepal width of 2.8 cm and petal width of 1.2 cm. Since the color of the point 74 is red, we can assume that the flower that had sepal width 3cm and petal width 1cm will be classified as "red."
+</span>
+
+
+6) Rather than implementing KNN manually, we can use the function `knn()` in the `class` package. Download and install this package and perform the same classification that you did in Problem 4. (Use the R documentation or the example on page 164 of your book to see how to implement `knn()`).
+
+```{r}
+train1 <- train[ , 1:2]
+test1 <- test[ , 1:2]
+knn.iris = knn(train1, test1, train$Species, k=1)
+knn.iris
+```
+
+We would like to understand how the method of $K$-nearest neighbors will classify points in the plane. That is, we would like to view the _decision boundaries_ of this model. To do this, we will use our model to classify a large grid of points in the plane, and color them by their classification. The code below creates a data frame called `grid` consisting of $62500$ points in the plane. 
+
+```{r}
+g1 <- rep((200:450)*(1/100), 250)
+g2 <- rep((0:250)*(1/100), each = 250)
+grid <- data.frame(  x1 = g1
+                   , x2 = g2)
+```
+
+
+7) Classify the points in `grid` using `train` and $K = 1$. Then, plot the points in `grid` colored by their classification.
+
+```{r}
+knn.iris2 = knn(train1, grid, train$Species, k=1) 
+plot(grid, col = knn.iris2)
+```
+
+8) Notice that the decision boundary between versicolor and virginica looks a little strange. What do you observe? Why do you think this is happening? 
+
+<span style="color:blue">
+Points are so close together that it is randomly decided what color to clarify it as.
+</span>
+
+9) Plot the decision boundary for $k = 2$ below. Does this make the boundaries clearer or less clear? Why do you think is happening?
+
+
+```{r, results = FALSE}
+knn.iris3 = knn(train1, grid, train$Species, k=2) 
+plot(grid, col = knn.iris3)
+```
+
+
+<span style="color:blue">
+There are more cases where points have the same distance and colors are overlapping
+</span>
+
+
+
+
+10) Plot the decision boundaries for a few different values of $K$ and put the one that you think looks "best" here. (You might also try some really large values of $K$, just to see what happens.) 
+
+```{r}
+knn.iris4 = knn(train1, grid, train$Species, k=3) 
+plot(grid, col = knn.iris4)
+
+knn.iris5 = knn(train1, grid, train$Species, k=5) 
+plot(grid, col = knn.iris5)
+
+knn.iris6 = knn(train1, grid, train$Species, k=7) 
+plot(grid, col = knn.iris6)
+```
+
+11) Use your value of $K$ to classify the points in `test` and place the confusion matrix here. What is the accuracy of your method? *Note.* You should "set the seed" in R by specifying `set.seed(1)` before you build your model. Because R randomly breaks ties, if you do not set the seed, you may get a different result the next time you knit your document (and your answer won't match your code).
+
+```{r}
+set.seed(1)
+knn.iris2 = knn(train1, test1, train$Species, k=1)
+table(knn.iris2, test$Species)
+```
+
+<span style="color:blue">
+The accuracy of the method is significantly high. The model successfully predicted setosa and versicolor correctly. For virginica, it only misclassified two instances as versicolor, but it still demonstrates very high accuracy.
+</span>
+
+
+Your model probably did pretty well because KNN performs very well with these two columns of the `iris` data set. However, this isn't a very challenging data set for most classification methods. Notice that the picture becomes less clear if you try to do the same classification using `Sepal.Width` and `Sepal.Length`. More challenging data sets might also have data on different scales or _class imbalance_ (where there are very few observations belonging to a particular class). 
+
+
+12) KNN can also be modified for regression and to give probabilistic predictions like we get from logistic regression. For regression, we predict the response variable for our point to be the average of the response variable for the $K$-nearest neighbors. How might you modify the method to give a probabilistic prediction instead of a classification?
+
+<span style="color:blue">
+To get a probabilistic prediction instead of a classification, I can calculate and use the proportion of each class as a prediction.
+</span>
+
+
+
+

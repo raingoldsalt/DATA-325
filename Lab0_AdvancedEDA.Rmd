@@ -1,0 +1,197 @@
+---
+title: "Lab 0: Advanced Exploratory Data Analysis"
+author: Jun Kang
+date: "2024-01-21"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+
+# Introduction
+
+One of the most important components of data science is exploratory data analysis (EDA). This is where you explore your data to discover patterns, spot anomalies, and to start forming and testing hypothesis. 
+
+Since you are in this class, you already have experience with EDA and have hopefully developed a range of EDA skills.This lab is designed for you to review some of those skills and to give you a few EDA challenges to make you think harder than usual about the source, content, and meaning of your data.
+
+The questions are roughly ordered by difficulty, so this is not necessarily the order way you might naturally proceed with your exploratory data analysis. For some of the questions below there is not a single right answer. For some, you may not be able to satisfactorily answer the question using this data set. Still, it's useful to think about how you can approach some of these problems and the limitations of your conclusions.
+
+Before you begin, take a look at the Lab Submission Guidelines on Moodle to remind
+yourself of best practices.   
+
+
+
+## NFL Injury Reports
+
+The National Football Association is the primary professional organization for American football in the U.S. The data set `NFLinjury.csv` is compiled from the injury reports that teams released each week of the NFL season from 2009-2023.
+
+Each row of the data set records a time that a player was on the injury report during a week of the NFL season. There are also many other columns recording attributes of the player and the nature of the injury. For example, the first row of the data set tells us that in 2009 during Week 4 of the regular season, the tackle Flozell Adams was on the injury list due to an shoulder problem. However, he participated fully in practice during the week leading up to the game and it was "probable" that he would play that week. 
+
+
+A. Import and Understand the Data
+---------------------------- 
+
+1. Install any packages that you may want to use for your EDA and
+import the `NFLconcussions.csv` data set as `NFL`. Look at the first few
+rows to get a sense of the data. 
+
+
+```{r include = FALSE}
+library(ggplot2); library(dplyr)
+NFL <- read.csv("NFLinjury.csv")
+```
+
+```{r}
+head(NFL)
+```
+
+
+2. As with most real data sets, there are some issues with with this data set that make it less than ideal for analysis. Take a look at the injury history of the player "Clifton Ryan." Do you notice anything unusual about his injury history? What are the implications for trying to work with this data set? 
+
+```{r}
+NFLCR <- NFL %>% filter(full_name == "Clifton Ryan")
+```
+
+
+<span style="color:blue">
+He seems to have suffered from several migraines. However, there are multiple expressions indicating migraines in the "report_primary_injury" column. There are (Migraines), Migraines, and migraines. 
+
+I think I will unify expressions into one.
+</span>
+
+
+B. Investigating Concussions
+---------------------------- 
+
+One major injury concern in the NFL is the risk of concussions. The NFL has introduced a number of rule changes over the years specifically to try to reduce the number of concussions players suffer. It might be worth exploring this data set to see what factors lead to concussions. For example, maybe there are certain positions or player characteristics that make players at high risk for concussions and the NFL could implement new rules to mitigate this risk.
+
+3. Add a column called `concussion` to your data set that is a 1 if the reported primary injury is a concussion and a 0 otherwise. 
+
+```{r}
+NFL <- NFL %>% mutate(concussion = ifelse(report_primary_injury == "Concussion", 1, 0))
+```
+
+
+4. Many concussions in the NFL are due to players colliding. It's reasonable to think that lighter players might be more likely to be injured in these collisions. Create a histogram that shows the distribution of  `weight` for the rows where the primary injury is a concussion. What do you think about the claim that players that around 200 pounds are at the highest risk of concussions?
+
+```{r}
+NFL2 = NFL%>%filter(concussion==1)
+ggplot(NFL2, aes(x=weight)) + geom_histogram(binwidth = 20)
+```
+
+
+<span style="color:blue">
+Solely based on frequency, players weighing around 200 pounds appear to be at the highest risk of concussions. However, this is not actually the case. If the majority of NFL players weigh around 200 pounds, this weight group would have a higher frequency of concussions. Thus, it is not valid to claim that players that around 200 pounds are at the highest risk of concussions.
+</span>
+
+
+5. Players with different positions in the NFL have different roles and are involved in different types of plays. So, it is reasonable to think that concussion risk depends on position. Create a bar chart that displays the total number of weeks players missed due to concussion by position. We might like to conclude from this graph that quarterback (QB) is safer in terms of concussion risk than safety (S). And it certainly looks like punter (P) is a very safe position. Why might these conclusions be incorrect?  (Hint: Think about who is represented in the data. It might be helpful for this one to have a little bit of knowledge of American football).
+
+
+```{r}
+ggplot(NFL2, aes(x = position)) + geom_bar()
+```
+
+<span style="color:blue">
+Some positions may have more players on the roster compared to other positions. In this case, the position with more players is likely to have a higher frequency of concussions.
+</span>
+
+
+6. Create a table that displays the *proportion* of reported injury weeks that are due to concussions by position and sort the table from lowest to highest proportion. What do you think about the claim that tight ends (TE) are most at risk of concussions?
+
+
+```{r}
+proptable <- NFL %>% group_by(position) %>% summarise (total_weeks = sum(week), concussion_weeks = sum(concussion), proportion = concussion_weeks / total_weeks) %>% arrange(proportion)
+
+proptable
+```
+
+<span style="color:blue">
+I think it is reasonable to claim that tight ends (TE) are most at risk of concussions because they have the highest proportion of reported injury weeks that are due to concussions.
+</span>
+
+Let's examine the issue of concussions more closely. There are all sorts of interesting questions we might ask. For example, we could ask whether  concussions cause players to retire earlier than expected. 
+
+
+7. Write another interesting question about concussions that you might explore using this data set. 
+
+<span style="color:blue">
+Concussion occurs when something affects brain function, so I wonder if players' height could affect the rate of concussion injuries.
+</span>
+
+
+
+8. Take a close look at the injury history of the player Joe Haden. How many concussions do you think he had in the time span of this data set(2009-2023)? 
+
+```{r}
+NFLJH <- NFL2 %>% filter(full_name == "Joe Haden")
+num <- nrow(NFLJH)
+num
+```
+
+<span style="color:blue">
+9 Times
+</span>
+
+
+C. Exploring Data Anomalies
+---------------------------- 
+
+
+9. Each player in the data set has a unique player ID (`player_id`) but it's possible that two players have the exact same name (`full_name`)? 
+
+  a) How many players in this data set share the name of another NFL player in this data set? 
+
+```{r}
+same_name <- NFL %>% group_by(full_name) %>% summarise(dup = n_distinct(player_id) > 1) %>% filter(dup == "TRUE") %>% nrow()
+
+same_name
+```
+<span style="color:blue">
+If this process is correct, in this data set, there are 70 NFL players set who share the name of another NFL player.
+</span>
+
+  b) Can you identify two players in the data set that have the exact same full name? Are you convinced these are really different people or is it possible the same player was assigned two different IDs? Why or why not? 
+Hint: One way to do this is to start by creating a (very large) table of IDs versus names.
+
+```{r}
+same_name2 <- NFL %>% group_by(full_name) %>% filter(n_distinct(player_id) > 1) %>% arrange(full_name)
+same_name2
+```
+
+<span style="color:blue">
+Since we are using player ID, I think there shouldn't be the same player was assigned two different IDs.
+</span>
+
+  c) A careful look at the data reveals that there are some player IDs associated to two different full names! Depending on how you answered Question 9a, this means your answer may not be correct. Find one of these player IDs that is assigned to two different full names. What do you think happened? Did someone mess up and assign the same ID to two different players? 
+
+
+```{r}
+same <- NFL %>% group_by(player_id) %>% summarise(dup = n_distinct(full_name) > 1) %>% filter(dup == "TRUE") %>% nrow()
+same_id <- NFL %>% group_by(player_id) %>% filter(n_distinct(full_name) > 1) %>% arrange(player_id)
+same
+same_id
+```
+
+<span style="color:blue">
+There are 5 cases where the IDs are the same but the names are different. It seems they changed their name while playing as a NFL player. 
+</span>
+
+
+
+10. (SUPER EXTRA FUN BONUS CHALLENGE) Assume that consecutive weeks missed on the injury report correspond to a single concussion event. Add a column to the data set called `total_concussions` that records the total number of  concussions a player has had in this time period. For example, this column would be `3` for every row with Joe Haden as the player (from Question 8).
+
+```{r}
+
+#YOUR CODE HERE
+#GG
+#NFL <- NFL %>% group_by(player_id, )
+
+
+#Test to see if the column looks correct (should say 3 for Joe Haden)
+
+#arrange(NFL, player_id, season, week)  %>% filter(full_name == "Joe Haden", report_primary_injury == "Concussion")
+```
+
+
+

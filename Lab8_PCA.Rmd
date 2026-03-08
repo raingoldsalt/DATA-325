@@ -1,0 +1,125 @@
+---
+title: "Lab 8: PCA"
+author: Jun Kang, Mary
+date: 04-03-2025
+output:
+  html_document: default
+  pdf_document: default
+---
+
+
+
+
+In this lab, we will practice using the Principal Component Analysis to visualize a data set in two dimensions and prepare the data for supervised learning methods. 
+
+## Import and Prepare Data for PCA
+
+
+```{r include=FALSE}
+#You can load any packages you need here
+library(dplyr)
+library(ggplot2)
+```
+
+
+
+1) Load the `USstates` data set posted on Moodle. **Make sure that your data set does not include the row indices as a variable!** 
+
+
+```{r}
+USstates <- read.csv("~/Downloads/DATA 325/USstates.csv", row.names = 1)
+```
+
+Principal Component Analysis works by considering the variance of our predictors and using linear algebra to calculate the principal components and principal component weight vectors. Because of this, it is primarily used for numerical data. 
+
+2) Create a new data set, `usa` that just contains the numerical variables of `USstates`. Add the names of the states as the `rownames` of your new data set.
+
+```{r}
+#Create usa here
+usa <- subset(USstates, select = -c(State, Region, TwoParents, Elect2016, Elect2020, EnoughVeg, EnoughFruit))
+rownames(usa) <- USstates$State
+```
+
+Recall that scaling a variable by multiplying it by a constant affects the variance, specifically, $Var(kX) = k^2Var(X)$. This means, for example, that the variance of a variable measured in centimeters will be larger than the variance of the same variable measured in meters. It also means that since PCA works by selecting principal components to maximize variance, a variable measured in centimenters would have more influence on the principal components than the same variable measured in meters. To avoid this inconsistency, we first *scale* all variables to have mean 0 and standard deviation 1 before applying PCA. 
+
+
+3) Scale all of the variables in `usa` to have mean 0 and standard deviation 1 (you can do this with the `scale()` function).
+
+```{r}
+#Scale variables in usa here
+usa_scaled <- scale(usa)
+```
+
+
+4) Run the code below to perform principal component analysis on the `usa` data set and to get the principal component weight vectors and biplot. 
+```{r}
+pca <- prcomp(usa_scaled) #You can also set scale = TRUE here, but I think it's useful to have the scaled data set available
+pcar <- pca$rotation
+biplot(pca, scale= 0)
+```
+
+5) The $i$th column of `pcar` gives the coefficients of all the variables in the $i$th principal component. Which four variables have the coefficients of largest magnitude in the the first principal component? What do all of these variables have in common? 
+
+
+```{r}
+#Find the four variables with the coefficients of largest magnitude in the the first principal component
+pcar <- as.data.frame(pcar)
+pcar %>% arrange(desc(abs(PC1)))
+```
+<span style="color:blue">
+TrumpVote2016, TrumpVote2020, BidenVote2020, ClintonVote2016.
+
+All four of them are related to the election (Trump, Biden, and Clinton).
+</span>
+
+
+6) Notice that there are four states that seem separate from the rest of the data in quadrant IV (the bottom right). What do these states have in common? 
+
+<span style="color:blue">
+New York, Florida, Texas, California
+
+These four states are all highly populated states. 
+</span>
+
+
+7) The `prcomp( )` function returns the transformed data after applying PCA as `x`. 
+* Uncomment the first line below to store the transformed data as `pca_data`
+* Convert this data set into a data frame and add the variable `Region` from the original data set to your data frame.
+* Plot the first two principal components colored by `Region`. 
+
+```{r}
+pca_data <- pca$x
+pca_data <- as.data.frame(pca_data)
+pca_data <- pca_data %>% mutate(Region = USstates$Region)
+ggplot(data = pca_data, mapping = aes(x = pca_data$PC1, y = pca_data$PC2, color = Region)) + geom_point()
+```
+
+
+8) Based on your plot, which two regions appear to be the most similar in terms of the first two principal components? 
+
+<span style="color:blue">
+The West and Middle West regions appear to be the most similar in terms of the first two principal components, as they are closely clustered together. 
+</span>
+
+
+9) Uncomment the code below to create plots showing the proportion of variance explained and the cumulative proportion of variance explained. How many prinicpal components are necessary to capture 90% of the total variance in the data? 
+
+```{r}
+pca.var = pca$sdev^2
+pve = pca.var/sum(pca.var)
+cumsum(pve)
+plot(pve, xlab="Principal Component", ylab="Proportion of Variance Explained", ylim=c(0,1),type='b')
+plot(cumsum(pve), xlab="Principal Component", ylab="Cumulative Proportion of Variance Explained", ylim=c(0,1),type='b')
+```
+
+
+<span style="color:blue">
+6 principal components are necessary to capture 90% of the total variance in the data.
+</span>
+
+
+If you were so inclined, you could now try to use just these few principal components in whatever supervised learning method you wanted! In fact, you could even treat the number of principal components to use in your method as a tuning parameter that you select via cross-validation.
+
+
+
+

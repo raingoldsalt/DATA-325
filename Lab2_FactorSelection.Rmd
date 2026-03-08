@@ -1,0 +1,185 @@
+---
+title: "Lab 2: Factor Selection"
+author: Jun Kang
+date: 2024-01-30
+output:
+  html_document: default
+  pdf_document: default
+---
+
+## Introduction
+
+In predictive modeling, there are often many factors (i.e., attributes) for which data are available. It is possible to build a model on any combination of these, so if there are $p$ factors, there are $2^{p} - 1$ non-trivial subsets of factors. If we include the possibility of interaction terms involving the product of two or more factors, this number can get even larger. 
+
+One straightforward modeling approach is to use all $p$ factors in a linear model. However, this may result in a model that has high variance and that _overfits_ the data. A simpler model may have lower variance and will be easy to interpret, but will have higher bias. We generally want to find a model that balances the bias-variance tradeoff to yield an interpretable model that minimizes predictive error. 
+
+
+## Best Subset Selection
+
+
+
+```{r include=FALSE}
+#You can load any packages you need here
+library(dplyr)
+library(Stat2Data)
+library(ggplot2)
+library(leaps)
+library(glmnet)
+```
+
+1) Import the `BlueJays` data set from the `Stat2Data` package which includes sex and physical measurements for 123 blue jays. We would like to construct a model to predict the `Mass` of blue jays based on these other factors. 
+
+```{r}
+data("BlueJays")
+```
+
+2) Recall that we can use the `leaps` package to perform best subset selection. This method will return the model with the best subset of each size (i.e., the best model using exactly 1 factor, the best model using exactly 2 factors, etc.). The "best" model here is the one that minimizes Mallow's Cp. Which factors are included in the model that minimizes Mallow's Cp?
+
+```{r}
+all <- regsubsets(Mass ~  BillDepth + BillWidth +	Head +
+                          BillLength + Skull + Sex
+                        , data=BlueJays)
+summary(all)$cp
+plot(all,scale="Cp")
+```
+
+<span style="color:blue">
+The model with 4 factors: BillDepth, BillLength, Skull, and Sex.
+</span>
+
+3) What is the mean squared error for the linear model to predict `Mass` that minimizes Mallow's CP above? What is the MSE for the "full" model that contains all the relevant factors in the data set? 
+
+```{r}
+lm1 <- lm(Mass ~  BillDepth + BillLength + Skull + Sex, data=BlueJays)
+summary(lm1)
+mse = mean((lm1$residuals)^2)
+
+lm2 <- lm(Mass ~  BillDepth + BillWidth +	Head + BillLength + Skull + Sex, data=BlueJays)
+summary(lm2)
+msefull = mean((lm2$residuals)^2)
+```
+
+<span style="color:blue">
+The MSE for the linear model that minimizes Mallow's CP is 11.742, and the MSE for the full model is 11.545.
+</span>
+
+
+## Cross Validation
+
+Adding more factors to a linear model will increase $R^2$ and decrease MSE. But this is the _training error rate_. We want our model to perform well when making predictions on new data. This means that we really care about the _test error rate_, the average error that results form applying our method to predict the response of a new observation not used in training.
+
+
+To understand how our model will perform on new data, we will often split our data into _train_ and _test_ sets. We build the model on the train set and then apply the model to the test set to get the _test error rate_.
+This is called _cross validation_ because it validates the performance of our model on new data. We can use the test error rate to choose between models or to _tune_ the parameters of a statistical learning model. However, one problem with this method is that the error might vary depending on the particular split of the data we choose. To combat this problem, we often randomly split our data many times and take the average of the test error over many splits.
+
+
+4) In the code below, choose a value for `ts` between 0 and 1. This is the proportion of data you want in the train set. Then add code to build the full model on the training data, compute the MSE on the test data, and store the resulting MSE as the ith entry of the `test.mses` vector.
+
+```{r}
+set.seed(100) #ensures you'll get the same result each time you run this code
+ts =  0.5  
+reps <- 1000 # the number of test/train splits we wish to perform
+test.mses <- rep(0, reps) # a vector that stores the MSE for each test/train split
+
+for (i in 1:reps){
+  index <- sample(1:dim(BlueJays)[1], replace = FALSE, ts*dim(BlueJays)[1] ) #randomly sample indices of data
+  train <- BlueJays[ index, ] #train set
+  test <- BlueJays[-index, ] #test set
+  
+
+#  YOUR CODE GOES HERE!
+trainmodel <- lm(Mass ~  BillDepth + BillWidth +	Head + BillLength + Skull + Sex, data=train)
+pred <- predict(object = trainmodel, newdata = test)
+test.mses[i] = mean((pred - test$Mass)^2)
+}
+```
+
+
+5) Display a histogram of the test errors from `test.mses`. Notice that the test mse can vary quite a bit and is highly dependent on the particular split of your data. What is the mean mse over your 1000 test/train splits? 
+
+```{r}
+hist(test.mses)
+summary(test.mses)
+```
+
+<span style="color:blue">
+The mean MSE value is 13.764.
+</span>
+
+
+6) In general, what do you think will happen as you increase the value of `ts` in the code above? Do you think the mean error will be higher or lower? Why?
+
+<span style="color:blue">
+The MSE will likely to decrease because the increase in the value of 'ts' will make the size of the training set larger. Since the MSE is inversely proportional to the size, the increase in the size will decrease the MSE.
+</span>
+
+
+## Lasso Regression
+
+Another way to perform variable selection with linear regression is to use a _shrinkage_ method like the lasso. Recall that the lasso method chooses the coefficients ($\beta_i$'s) in a linear regression model to minimize the residual sum of squares error plus a penalty term. That is, it chooses the coefficients to minimize:
+
+$$RSS + \lambda \displaystyle \sum_{j = 1}^p |\beta_j|,$$
+
+where $\lambda \geq 0.$
+
+We can perform lasso regression using the `glmnet` package. Uncomment the code below to create a new dataset called `Jays` that omits the first two columns of `BlueJays` and sets up the code necessary to run lasso regression. 
+
+```{r include=FALSE}
+Jays <- BlueJays[ , -c(1,2)]
+x=model.matrix(Mass~.-1, data= Jays) 
+y=Jays$Mass
+```
+
+Uncomment the code below to run lasso regression on the `Jays` data set to predict mass. The resulting graph plots the value of each coefficient for increasing values of $\lambda$. 
+```{r}
+grid <- exp(seq(-3, 2, length = 100)) #These are our chosen values of lambda
+fit.lasso=glmnet(x,y, standardize = TRUE, lambda = grid)
+plot(fit.lasso,xvar="lambda",label=TRUE)
+coef(fit.lasso)
+```
+
+7) What will be the lasso regression equation when $\lambda = 10$?
+
+<span style="color:blue">
+$$RSS + 10 \displaystyle \sum_{j = 1}^p |\beta_j|,$$
+</span>
+
+
+8) Based on the graph and the `Jays` data set, which variable is the last to go to zero?
+
+<span style="color:blue">
+The green line (the variable 4) is the last to go to the zero
+</span>
+
+
+9) How many factors are left in the model when $\lambda = 1$?
+
+<span style="color:blue">
+At log($\lambda$) = 0, there are 3 lines that are not zero, so there are 3 factors left in the model.
+</span>
+
+
+The lasso regression gives us infinite models to choose from because we get a different model for every value of $\lambda$. So how do we choose the best value of $\lambda$? Cross-validation! We don't have to do this manually, since the `glmnet` package has a built=in method of cross-validation fpr _tuning_ $\lambda$. Uncomment and run the code below to get a plot of the cross validated error. The dotted vertical lines indicate the value of $\lambda$ that minimizes cross-validated error AND the largest value of $\lambda$ (simplest model) for which the cross-validated isn't _too_ bad (is within one sd of the minimum error).
+```{r}
+set.seed(314)
+cv.lasso=cv.glmnet(x,y, lambda = grid)
+plot(cv.lasso)
+```
+
+
+10) You can use `coef(fit.lasso)` to get the coefficients of the fitted model for every value of $\lambda$. Find the three factor model with the _least regularization_ (the smallest value of $\lambda$). What is the MSE for this model on the `BlueJays` data set?
+```{r}
+print(coef(fit.lasso))
+lp <- predict(fit.lasso, newdata = BlueJays, newx = x)
+mse_lasso <- mean((lp - y)^2)
+print(mse_lasso)
+```
+
+<span style="color:blue">
+1. The model with Intercept = -63.4250495, BillDepth = 3.1292753, BillWidth = 0.3217746, Head = 1.0915874, Skull = 1.4944511, and Sex = -1.2792387.
+2. The model with -63.1042456, BillDepth = 3.1178573, BillWidth = 0.3217746, Head = 1.0890797, Skull = 1.4919104, and Sex = -1.2792387.
+3. The model with -62.7668233, BillDepth = 3.1058477, BillWidth = 0.3178287, Head = 1.0864421, Skull = 1.4892381, and Sex = -1.2432213.
+
+The MSE value is 15.15281.
+</span>
+

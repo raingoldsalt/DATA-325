@@ -1,0 +1,206 @@
+---
+title: "Project 2: ICU"
+output: html_document
+date: "2025-03-05"
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## R Markdown
+
+```{r include=FALSE}
+#You can load any packages you need here
+library(dplyr)
+library(ggplot2)
+library(rpart)
+library(rpart.plot)
+library(caret)
+library(randomForest)
+library(ROCR)
+library(mice)
+library(UBL)
+library(xgboost)
+library(caret)
+```
+
+```{r}
+training <- read.csv("~/Downloads/DATA 325/Project 2/train.csv")
+holdout <- read.csv("~/Downloads/DATA 325/Project 2/holdout.csv")
+```
+
+## Removing variables with High Missingness
+
+```{r}
+training <- as.data.frame(lapply(training, function(x) {
+  if (is.character(x)) {
+    x[x == ""] <- NA
+  }
+  return(x)
+}))
+
+holdout <- as.data.frame(lapply(holdout, function(x) {
+  if (is.character(x)) {
+    x[x == ""] <- NA
+  }
+  return(x)
+}))
+```
+
+```{r}
+na_counts <- colSums(is.na(training))
+HMvariables <- names(na_counts[na_counts / nrow(training) > 0.5])
+training_clean <- training[, !(names(training) %in% HMvariables)]
+```
+
+```{r}
+na_counts <- colSums(is.na(holdout))
+HMvariables <- names(na_counts[na_counts / nrow(holdout) > 0.5])
+holdout_clean <- holdout[, !(names(holdout) %in% HMvariables)]
+```
+
+```{r}
+training_clean[] <- lapply(training_clean, function(x) {
+  if (is.character(x)) 
+    as.factor(x) 
+  else 
+    x
+})
+
+holdout_clean[] <- lapply(holdout_clean, function(x) {
+  if (is.character(x)) 
+    as.factor(x) 
+  else 
+    x
+})
+```
+
+
+```{r}
+set.seed(123)
+
+meth <- make.method(training_clean)
+meth[c("hospital_admit_source", "apache_3j_bodysystem", "apache_2_bodysystem")] <- "sample"
+
+mice_result <- mice(training_clean, method = meth, m = 1, maxit = 5, printFlag = TRUE)
+training_imputed <- complete(mice_result, 1)
+```
+
+```{r}
+set.seed(123)
+
+meth2 <- make.method(holdout_clean)
+meth2[c("hospital_admit_source", "apache_3j_bodysystem", "apache_2_bodysystem")] <- "sample"
+
+mice_result2 <- mice(holdout_clean, method = meth2, m = 1, maxit = 5, printFlag = TRUE)
+holdout_imputed <- complete(mice_result2, 1)
+```
+
+```{r}
+set.seed(123)
+training_balanced <- SmoteClassif(hospital_death ~ ., 
+                                  dat = training_imputed, 
+                                  C.perc = "balance", 
+                                  k = 5, 
+                                  repl = FALSE, 
+                                  dist = "HVDM", 
+                                  p = 2)
+
+table(training_balanced$hospital_death)
+```
+
+```{r}
+common_cols <- intersect(colnames(training_balanced), colnames(holdout_imputed))
+predictor_cols <- setdiff(common_cols, "hospital_death")
+training_model <- training_balanced[, c("hospital_death", predictor_cols)]
+holdout_model  <- holdout_imputed[, predictor_cols]
+
+training_model$hospital_death <- as.numeric(as.character(training_model$hospital_death))
+
+set.seed(123)
+train_index <- sample(1:nrow(training_model), size = 0.7 * nrow(training_model))
+train_subset <- training_model[train_index, ]
+test_subset <- training_model[-train_index, ]
+
+train_matrix_split <- model.matrix(~ . - 1, data = train_subset[, predictor_cols])
+test_matrix_split <- model.matrix(~ . - 1, data = test_subset[, predictor_cols])
+train_labels <- train_subset$hospital_death
+test_labels <- test_subset$hospital_death
+
+dtrain_split <- xgb.DMatrix(data = train_matrix_split, label = train_labels)
+dtest_split <- xgb.DMatrix(data = test_matrix_split, label = test_labels)
+
+watchlist_split <- list(train = dtrain_split, test = dtest_split)
+
+params <- list(
+  max_depth = 6,
+  eta = 0.1,
+  subsample = 0.8,
+  colsample_bytree = 0.8,
+  objective = "binary:logistic",
+  eval_metric = "auc"
+)
+
+set.seed(123)
+xgb_model_split <- xgb.train(
+  params = params,
+  data = dtrain_split,
+  nrounds = 100,
+  watchlist = watchlist_split,
+  verbose = 1
+)
+
+test_pred <- predict(xgb_model_split, newdata = test_matrix_split)
+
+pred_rocr <- prediction(test_pred, test_labels)
+perf_rocr <- performance(pred_rocr, measure = "auc")
+test_auc <- perf_rocr@y.values[[1]]
+cat("Test AUC:", test_auc, "\n")
+
+full_train_matrix <- model.matrix(~ . - 1, data = training_model[, predictor_cols])
+actuals <- training_model$hospital_death
+dtrain_full <- xgb.DMatrix(data = full_train_matrix, label = actuals)
+
+final_xgb_model <- xgb.train(
+  params = params,
+  data = dtrain_full,
+  nrounds = 100,
+  verbose = 1
+)
+
+prediction_vector <- predict(final_xgb_model, newdata = full_train_matrix)
+```
+
+
+## Evaluate AUC
+
+The code below will evaluate the AUC for a probabilistic model.
+
+* The `prediction_vector` should be a vector of probabilities for the response taking a value of `1`. It should not include any NAs!
+* The `actuals` should be the `0/1` vector containing the actual values of the response variable.
+
+```{r}
+ROCRpred <- prediction(prediction_vector, actuals)
+ROCRperf <- performance(ROCRpred, measure = "tpr", x.measure = "fpr")
+plot(ROCRperf, colorize = TRUE) 
+auc_ROCR <- performance(ROCRpred, measure = "auc") 
+auc_ROCR <- auc_ROCR@y.values[[1]];auc_ROCR #the AUC
+```
+```{r}
+for (col in predictor_cols) {
+  if (is.factor(training_model[[col]])) {
+    holdout_model[[col]] <- factor(holdout_model[[col]], levels = levels(training_model[[col]]))
+  }
+}
+
+holdout_matrix <- model.matrix(~ . - 1, data = holdout_model)
+
+prediction_vector <- predict(final_xgb_model, newdata = holdout_matrix)
+```
+
+## Write predictions to a file.
+```{r}
+write.csv(prediction_vector, "my_predictions.csv", row.names = FALSE)
+```
+

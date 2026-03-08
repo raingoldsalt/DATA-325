@@ -1,0 +1,321 @@
+---
+title: "Untitled"
+output: html_document
+date: "2025-04-15"
+---
+
+```{r include=FALSE}
+library(ggplot2)
+library(dplyr)
+library(MCARtest)
+library(naniar)
+library(corrplot)
+library(tidyr)
+library(GGally)
+
+library(glmnet)
+library(caret)
+library(ranger)
+
+library(xgboost)
+```
+
+## Loading Datasets
+
+```{r}
+wildfire <- read.csv("~/Downloads/DATA 325/Final/archive/FW_Veg_Rem_Combined.csv", row.names = 1) #Dataset with no anticipated changes 
+wf <- read.csv("~/Downloads/DATA 325/Final/archive/FW_Veg_Rem_Combined.csv", row.names = 1) #Dataset that will change
+
+#wildfire <- read.csv("C:/Users/ASUS ROG/Downloads/R/Final/archive/FW_Veg_Rem_Combined.csv", row.names = 1) #Dataset with no anticipated changes 
+#wf <- read.csv("C:/Users/ASUS ROG/Downloads/R/Final/archive/FW_Veg_Rem_Combined.csv", row.names = 1) #Dataset that will change
+```
+
+```{r}
+wf <- wf[!(wf$Unnamed..0 %in% c(39926, 23410, 12781, 36045)), ]
+```
+
+
+## Transforming placeholder values into NA
+
+```{r}
+wf$Temp_cont[wf$Temp_cont == -1 | wf$Temp_cont == 1 | wf$Temp_cont == 0] <- NA
+wf$Wind_cont[wf$Wind_cont == -1 | wf$Wind_cont == 1 | wf$Wind_cont == 0] <- NA
+wf$Hum_cont[wf$Hum_cont == -1 | wf$Hum_cont == 1 | wf$Hum_cont == 0] <- NA
+wf$Prec_cont[wf$Prec_cont == -1] <- NA
+wf$Vegetation[wf$Vegetation == 0] <- NA
+
+zero_idx <- with(wf, Prec_cont == 0 & Prec_pre_30 == 0 & Prec_pre_15 == 0 & Prec_pre_7 == 0)
+
+wf$Prec_cont[zero_idx] <- NA
+wf$Prec_pre_30[zero_idx] <- NA
+wf$Prec_pre_15[zero_idx] <- NA
+wf$Prec_pre_7[zero_idx] <- NA
+
+wf <- wf %>%
+  mutate(
+    Prec_cont = ifelse(
+      is.na(Temp_cont) & is.na(Wind_cont) & is.na(Hum_cont) & Prec_cont == 0,
+      NA,
+      Prec_cont
+    )
+  )
+```
+
+```{r}
+wf <- as.data.frame(lapply(wf, function(x) {
+  if (is.character(x)) {
+    x[x == ""] <- NA
+  }
+  return(x)
+}))
+```
+
+```{r}
+wf$stat_cause_descr <- factor(wf$stat_cause_descr)
+wf$Vegetation <- factor(wf$Vegetation)
+sapply(wf, class)
+```
+
+## MCAR Test
+
+```{r}
+mcar_test(wf)
+gg_miss_upset(wf, nsets = 10)
+```
+
+Although Little's MCAR test rejects the null hypothesis of data being missing completely at random, exploratory analysis indicates that all four weather-related variables (Temp_cont, Wind_cont, Hum_cont, Prec_cont) exhibit simultaneous missingness. Given that these variables originate from the same external data source and were likely recorded under the same system, the missingness appears to stem from shared data collection failures rather than from internal structure or conditional patterns. Thus, we argue that the missingness mechanism is functionally equivalent to MAR for modeling purposes. , suggesting data being missing at random.
+
+The weather-related variables (Temp_cont, Wind_cont, Hum_cont) are sourced from external environmental monitoring systems, reflecting atmospheric conditions at the time and location of each fire. Due to the inherently high variability of weather across both space and time, and the fact that these values are not functionally dependent on other observed variables in the dataset, imputing their missing values using internal data patterns would risk introducing noise and bias. Therefore, we opted to exclude observations with missing weather data and restrict our analysis to a subset of ~11,000 complete cases, which still offers sufficient statistical power for robust inference.
+
+## Feature Cleaning
+
+```{r}
+wf <-  wf %>% select(-fire_name, -Unnamed..0, -fire_size_class, -wstation_usaf, -dstation_m, -wstation_wban, -wstation_byear, -wstation_eyear, -weather_file)
+```
+
+```{r}
+wf_numeric <- wf %>% select(where(is.numeric))
+cor_matrix <- cor(wf_numeric, use = "complete.obs")
+corrplot(cor_matrix, method = "color")
+wf_cor <- wf %>% select(-Temp_pre_30, -Temp_pre_15, -Temp_pre_7, -Wind_pre_30, -Wind_pre_15, -Wind_pre_7, -Hum_pre_30, -Hum_pre_15, -Hum_pre_7, -Prec_pre_30, -Prec_pre_15, -Prec_pre_7, -fire_mag)
+```
+
+```{r}
+colSums(is.na(wf_cor))
+wf_cor <- wf_cor %>% select(-cont_clean_date, -disc_date_final, -cont_date_final, -putout_time)
+```
+
+## EDA
+
+```{r}
+wf_long <- wf %>% select(Temp_cont, Wind_cont, Hum_cont, remoteness, latitude, longitude) %>% pivot_longer(cols = everything(), names_to = "variable", values_to = "value")
+
+ggplot(wf_long, aes(x = value)) +
+  geom_histogram(bins = 30, fill = "#4B9CD3", color = "white", na.rm = TRUE) +
+  facet_wrap(~ variable, scales = "free", ncol = 2) +
+  theme_minimal() +
+  labs(title = "Distribution of Continuous Variables",
+       x = "Value", y = "Count")
+
+wf_logs <- wf %>%
+  mutate(log_fire_size = log1p(fire_size),
+         log_prec_cont = log1p(Prec_cont)) %>%
+  select(fire_size, Prec_cont, log_fire_size, log_prec_cont) %>%
+  pivot_longer(cols = everything(), names_to = "variable", values_to = "value")
+
+ggplot(wf_logs, aes(x = value)) +
+  geom_histogram(bins = 30, fill = "#4B9CD3", color = "white", na.rm = TRUE) +
+  facet_wrap(~ variable, scales = "free", ncol = 2) +
+  theme_minimal() +
+  labs(title = "Distribution of Original and Log-Transformed Variables",
+       x = "Value", y = "Count")
+```
+
+```{r}
+ggplot(wf, aes(x = stat_cause_descr, y = log(fire_size))) +
+  geom_boxplot() +
+  theme(axis.text.x = element_text(angle = 45, hjust = 1)) +
+  labs(title = "Fire Size by Cause", x = "Cause", y = "log(Fire Size)")
+
+ggplot(wf, aes(x = Vegetation, y = log(fire_size))) +
+  geom_boxplot() +
+  labs(title = "Fire Size by Vegetation Type", x = "Vegetation", y = "log(Fire Size)")
+```
+
+## Preprocessing
+
+```{r}
+wf_clean <- wf_cor %>%
+  mutate(log_fire_size = log1p(fire_size), 
+         log_prec_cont = log1p(Prec_cont)) %>%
+  drop_na()
+
+wf_clean <- wf_clean %>% select(-fire_size, -Prec_cont)
+```
+
+## Feature Selection
+
+```{r}
+x <- model.matrix(log_fire_size ~ . , wf_clean)[,-1]
+y <- wf_clean$log_fire_size
+
+cvfit <- cv.glmnet(x, y, alpha = 1, nfolds = 10)
+plot(cvfit)
+
+coef(cvfit, s = "lambda.1se")
+pred_lasso <- predict(cvfit, x, s = "lambda.1se")
+
+rf <- ranger(log_fire_size ~ ., data = wf_clean, 
+             importance = "permutation", num.trees = 500)
+imp <- importance(rf); sort(imp, decreasing = TRUE)[1:15]
+```
+
+```{r}
+x <- model.matrix(log_fire_size ~ . , wf_clean)[,-1]
+y <- wf_clean$log_fire_size
+
+cvfit <- cv.glmnet(x, y, alpha = 1, nfolds = 10)
+plot(cvfit)
+
+coef(cvfit, s = "lambda.1se")
+pred_lasso <- predict(cvfit, x, s = "lambda.1se")
+```
+
+
+Wind_cont, Hum_cont, remoteness, longitude, latitude, state, disc_clean_date, disc_date_pre, log_prec_cont, Temp_cont, stat_cause_descr, Wind_cont, disc_pre_year, Vegetation, discovery_month, disc_pre_month
+
+```{r}
+wf_clean_lm <- wf_clean %>% select(-disc_clean_date, -disc_date_pre, -state)
+```
+
+```{r}
+set.seed(123)
+ts = 0.8
+
+index_lm <- sample(1:dim(wf_clean_lm)[1], replace = FALSE, ts*dim(wf_clean_lm)[1] ) 
+train_lm <- wf_clean_lm[ index_lm, ] 
+test_lm <- wf_clean_lm[-index_lm, ] 
+
+index <- sample(1:dim(wf_clean)[1], replace = FALSE, ts*dim(wf_clean)[1] ) 
+train <- wf_clean[ index, ] 
+test <- wf_clean[-index, ] 
+```
+
+```{r}
+lm_model <- lm(log_fire_size ~ ., data = train_lm)
+
+pred_lm <- predict(lm_model, newdata = test_lm)
+
+lm_rmse <- sqrt(mean((pred_lm - test_lm$log_fire_size)^2))
+lm_mae <- mean(abs(pred_lm - test_lm$log_fire_size))
+
+cat("Linear Regression Test RMSE:", lm_rmse, "\n")
+cat("Linear Regression Test MAE:", lm_mae, "\n")
+```
+
+```{r}
+lm_model2 <- lm(log_fire_size ~ Wind_cont + Hum_cont + remoteness + log_prec_cont, data = train_lm)
+
+pred_lm2 <- predict(lm_model2, newdata = test_lm)
+
+lm_rmse2 <- sqrt(mean((pred_lm2 - test_lm$log_fire_size)^2))
+lm_mae2 <- mean(abs(pred_lm2 - test_lm$log_fire_size))
+
+cat("Linear Regression Test RMSE:", lm_rmse2, "\n")
+cat("Linear Regression Test MAE:", lm_mae2, "\n")
+
+summary(lm_model2)
+```
+
+```{r}
+summary(lm_model)
+```
+
+
+```{r}
+set.seed(123)
+
+rf_model <- ranger(formula = log_fire_size ~ ., data = train, num.trees = 500, importance = "permutation", seed = 123)
+
+pred_rf <- predict(rf_model, data = test)$predictions
+
+rf_rmse <- sqrt(mean((pred_rf - test$log_fire_size)^2))
+rf_mae <- mean(abs(pred_rf - test$log_fire_size))
+
+cat("Random Forest Test RMSE:", rf_rmse, "\n")
+cat("Random Forest Test MAE:", rf_mae, "\n")
+```
+
+
+```{r}
+set.seed(123)
+split_idx <- createDataPartition(wf_clean$log_fire_size, p = 0.8, list = FALSE)
+
+wf_clean$split <- "test"
+wf_clean$split[split_idx] <- "train"
+
+wf_mm <- model.matrix(log_fire_size ~ . - split, data = wf_clean)[ , -1]  
+
+train_x <- wf_mm[wf_clean$split == "train", ]
+test_x  <- wf_mm[wf_clean$split == "test", ]
+
+train_y <- wf_clean$log_fire_size[wf_clean$split == "train"]
+test_y  <- wf_clean$log_fire_size[wf_clean$split == "test"]
+
+dtrain <- xgb.DMatrix(data = train_x, label = train_y)
+dtest  <- xgb.DMatrix(data = test_x, label = test_y)
+
+xgb_model <- xgboost(
+  data = dtrain, 
+  objective = "reg:squarederror", 
+  nrounds = 200, 
+  eta = 0.1, 
+  max_depth = 6, 
+  eval_metric = "rmse", 
+  verbose = 0
+)
+
+pred_xgb <- predict(xgb_model, newdata = dtest)
+xgb_rmse <- sqrt(mean((pred_xgb - test_y)^2))
+xgb_mae  <- mean(abs(pred_xgb - test_y))
+
+cat("XGBoost Test RMSE:", xgb_rmse, "\n")
+cat("XGBoost Test MAE:", xgb_mae, "\n")
+```
+
+```{r}
+imp_df <- as.data.frame(sort(importance(rf_model), decreasing = TRUE))
+imp_df$Variable <- rownames(imp_df)
+colnames(imp_df) <- c("Importance", "Variable")
+
+ggplot(imp_df[1:15,], aes(x = reorder(Variable, Importance), y = Importance)) +
+  geom_col(fill = "#4B9CD3") +
+  coord_flip() +
+  labs(title = "Top 15 Variable Importance (Random Forest)", x = "", y = "Importance") +
+  theme_minimal()
+
+xgb_imp <- xgb.importance(model = xgb_model)
+xgb.plot.importance(xgb_imp, top_n = 15)
+```
+
+```{r}
+results <- data.frame(
+  Model = c("Linear Regression", "Random Forest", "XGBoost"),
+  RMSE = c(lm_rmse, rf_rmse, xgb_rmse),
+  MAE = c(lm_mae, rf_mae, xgb_mae)
+)
+
+print(results)
+
+# 시각화 (옵션)
+library(reshape2)
+library(ggplot2)
+
+results_melted <- melt(results, id.vars = "Model")
+
+ggplot(results_melted, aes(x = Model, y = value, fill = variable)) +
+  geom_bar(stat = "identity", position = "dodge") +
+  labs(title = "Model Performance Comparison", y = "Error", x = "") +
+  theme_minimal()
+```
+

@@ -1,0 +1,329 @@
+---
+title: "Group Project1"
+author: Jun Kang, Saugat
+date: "2025-02-11"
+output:
+  html_document: default
+  pdf_document: default
+---
+
+```{r setup, include=FALSE}
+library(rpart)
+library(rpart.plot)
+library(dplyr)
+library(randomForest)
+library(ggplot2)
+adm <- read.csv("~/Downloads/DATA 325/Group Project/Admissions_data_main.csv", row.names = 1)
+```
+
+```{r}
+hist(adm$CSA)
+```
+
+```{r}
+unique(adm$State)
+sort(table(adm$State))
+admnew <- adm %>% filter(State == "TN" | 
+                         State == "FL" | 
+                         State == "CO" | 
+                         State == "MD" | 
+                         State == "VA" | 
+                         State == "CT" | 
+                         State == "WA" | 
+                         State == "KY" | 
+                         State == "GA" | 
+                         State == "MN" | 
+                         State == "MA" | 
+                         State == "CA" | 
+                         State == "NJ" | 
+                         State == "IN" | 
+                         State == "NY" | 
+                         State == "PA" | 
+                         State == "IL" | 
+                         State == "MI" | 
+                         State == "TX" | 
+                         State == "MO" | 
+                         State == "DC" | 
+                         State == "WV" | 
+                         State == "OH" )
+```
+
+```{r}
+state_summary <- admnew %>% 
+                 group_by(State) %>% 
+                 summarise(
+                            Total_Prospects = n(),                
+                            Total_Inquiries = sum(Inquiry),        
+                            Total_Applications = sum(Applicant), 
+                            Inquiry_to_Application_Ratio = ifelse(Total_Inquiries > 0, 
+                                                                  Total_Applications / Total_Inquiries, NA), 
+                            Inquiry_Rate = Total_Inquiries / Total_Prospects,  
+                            Application_Rate = Total_Applications / Total_Prospects
+                          ) %>%
+                arrange(desc(Application_Rate)) 
+
+ggplot(data = state_summary) + geom_point(aes(x=Inquiry_Rate, y= Application_Rate))
+```
+
+```{r}
+admf1 <- adm %>% filter(Inquiry == 1)
+admf2 <- adm %>% filter(Inquiry == 0)
+ts = 0.04115741
+index <- sample(1:dim(admf2)[1], replace = FALSE, ts*dim(admf2)[1] )
+sampled <- admf2[ index, ]
+combined <- rbind(admf1, sampled)
+```
+
+```{r}
+meanCSA <- mean(c(adm$CSA), na.rm = TRUE)
+meanPHS <- mean(c(adm$X.PrivHS), na.rm = TRUE)
+meanBD <- mean(c(adm$X..Bach.), na.rm = TRUE)
+meanAdv <- mean(c(adm$X..Adv.), na.rm = TRUE)
+meanHH <- mean(c(adm$HH..), na.rm = TRUE)
+meanFam <- mean(c(adm$Fam..), na.rm = TRUE)
+meanFamk <- mean(c(adm$FamK..), na.rm = TRUE)
+firstdf <- subset(combined, select = -c(Zip, Applicant))
+
+firstdf$CSA[is.na(firstdf$CSA)] <- meanCSA
+firstdf$X.PrivHS[is.na(firstdf$X.PrivHS)] <- meanPHS
+firstdf$X..Bach.[is.na(firstdf$X..Bach.)] <- meanBD
+firstdf$X..Adv.[is.na(firstdf$X..Adv.)] <- meanAdv
+firstdf$HH..[is.na(firstdf$HH..)] <- meanHH
+firstdf$Fam..[is.na(firstdf$Fam..)] <- meanFam
+firstdf$FamK..[is.na(firstdf$FamK..)] <- meanFamk
+testfirst <- firstdf
+
+firstdf$Male <- as.factor(firstdf$Male)
+firstdf$C.O..22 <- as.factor(firstdf$C.O..22)
+firstdf$URM <- as.factor(firstdf$URM)
+firstdf$X28.36 <- as.factor(firstdf$X28.36)
+firstdf$X23.27 <- as.factor(firstdf$X23.27)
+firstdf$Soph <- as.factor(firstdf$Soph)
+firstdf$MajorCode <- as.factor(firstdf$MajorCode)
+firstdf$Metro <- as.factor(firstdf$Metro)
+firstdf$Inquiry <- as.factor(firstdf$Inquiry)
+```
+
+```{r}
+cl_tree <- rpart(Inquiry ~ . , 
+                 data = firstdf, 
+                 method = "class", 
+                 minsplit = 20,
+                 cp = 0.01)
+rpart.plot(cl_tree)
+```
+
+
+```{r}
+rf_model <- randomForest(Inquiry ~ .
+                  , data = firstdf
+                  , mtry = 20
+                  , ntree = 500
+                  , importance = TRUE
+                  , type = "class")
+rf_model
+varImpPlot(rf_model)
+```
+```{r}
+inquiry_data <- subset(firstdf, Inquiry == 1)
+
+ggplot(inquiry_data, aes(x = as.factor(Soph), y = WooDist, fill = as.factor(Soph))) +
+  geom_boxplot() +
+  labs(title = "Distance to Wooster by Contact Timing",
+       x = "Contacted as Sophomore (1 = Yes, 0 = No)",
+       y = "Distance to Wooster (Miles)") +
+  scale_fill_manual(values = c("lightblue", "lightcoral"), labels = c("Junior", "Sophomore")) +
+  theme_minimal()
+
+```
+
+
+```{r}
+seconddf <- subset(combined, select = -c(Zip))
+
+seconddf$CSA[is.na(seconddf$CSA)] <- meanCSA
+seconddf$X.PrivHS[is.na(seconddf$X.PrivHS)] <- meanPHS
+seconddf$X..Bach.[is.na(seconddf$X..Bach.)] <- meanBD
+seconddf$X..Adv.[is.na(seconddf$X..Adv.)] <- meanAdv
+seconddf$HH..[is.na(seconddf$HH..)] <- meanHH
+seconddf$Fam..[is.na(seconddf$Fam..)] <- meanFam
+seconddf$FamK..[is.na(seconddf$FamK..)] <- meanFamk
+
+seconddf$Male <- as.factor(seconddf$Male)
+seconddf$C.O..22 <- as.factor(seconddf$C.O..22)
+seconddf$URM <- as.factor(seconddf$URM)
+seconddf$X28.36 <- as.factor(seconddf$X28.36)
+seconddf$X23.27 <- as.factor(seconddf$X23.27)
+seconddf$Soph <- as.factor(seconddf$Soph)
+seconddf$MajorCode <- as.factor(seconddf$MajorCode)
+seconddf$Metro <- as.factor(seconddf$Metro)
+seconddf$Inquiry <- as.factor(seconddf$Inquiry)
+seconddf$Applicant <- as.factor(seconddf$Applicant)
+```
+
+```{r fig.length = 10}
+rf_model2 <- randomForest(Applicant ~ .
+                  , data = seconddf
+                  , mtry = 20
+                  , ntree = 500
+                  , importance = TRUE
+                  , type = "class")
+rf_model2
+varImpPlot(rf_model2)
+```
+
+```{r}
+cl_tree <- rpart(Applicant ~ . , 
+                 data = seconddf, 
+                 method = "class", 
+                 minsplit = 20,
+                 cp = 0.01)
+rpart.plot(cl_tree)
+```
+```{r}
+head(admnews)
+```
+
+```{r}
+admnews <- adm %>% filter(State == "TN" | 
+                         State == "TX" | 
+                         State == "CO" | 
+                         State == "FL" | 
+                         State == "CA" | 
+                         State == "GA" ) 
+abc<-admnews %>% group_by(State) %>% summarise(mean_householdi = sum(as.numeric(as.character(HH..)), na.rm = TRUE) /n())
+```
+
+```{r}
+testdata <- subset(admnews, select = c(X..Bach., Density, X..Black, X..Latino, HH.., Inquiry))
+full.model <- lm(Inquiry ~ ., data = testdata)
+step.model <- step(full.model, direction = "both", trace = FALSE)
+summary(step.model)
+```
+
+```{r}
+full.model2 <- lm((Inquiry ~ X..Black), data = testdata)
+summary(full.model2)
+```
+```{r}
+full.model2 <- lm((Inquiry ~ HH..), data = testdata)
+summary(full.model2)
+```
+```{r}
+fivenum(adm$HH..)
+fivenum(adm$Density)
+
+adsdas <- admnews %>% 
+  mutate(
+    HH_numeric = as.numeric(as.character(HH..), na.rm = TRUE),  
+    income_group = ntile(HH_numeric, 7)             
+  )
+
+adsdasds <- adsdas %>% 
+  mutate(
+    Den_numeric = as.numeric(as.character(Density)),  
+    Density_group = ntile(Den_numeric, 7)             
+  )
+
+adsdasdss <- adsdasds %>% 
+  mutate(
+    b_numeric = as.numeric(as.character(X..Black)),  
+    b_group = ntile(b_numeric, 7)             
+  )
+adsdasdsss <- adsdasds %>% 
+  mutate(
+    l_numeric = as.numeric(as.character(X..Latino)),  
+    l_group = ntile(l_numeric, 7)             
+  )
+
+
+group_summary <- adsdasds %>%
+  group_by(income_group) %>%
+  summarise(
+    count = n(),
+    median_income = median(HH_numeric, na.rm = TRUE),
+    min_income = min(HH_numeric, na.rm = TRUE),
+    max_income = max(HH_numeric, na.rm = TRUE),
+    num_inquiry = sum(Inquiry, na.rm = TRUE)
+  )
+
+group_summary2 <- adsdasds %>%
+  group_by(Density_group) %>%
+  summarise(
+    count = n(),
+    median_Density = median(Den_numeric, na.rm = TRUE),
+    min_Density = min(Den_numeric, na.rm = TRUE),
+    max_Density = max(Den_numeric, na.rm = TRUE),
+    num_inquiry = sum(Inquiry, na.rm = TRUE)
+  )
+
+group_summary3 <- adsdasdss %>%
+  group_by(b_group) %>%
+  summarise(
+    count = n(),
+    median_black = median(b_numeric, na.rm = TRUE),
+    min_black = min(b_numeric, na.rm = TRUE),
+    max_black = max(b_numeric, na.rm = TRUE),
+    num_inquiry = sum(Inquiry, na.rm = TRUE)
+  )
+
+group_summary4 <- adsdasdsss %>%
+  group_by(l_group) %>%
+  summarise(
+    count = n(),
+    min_l = min(l_numeric, na.rm = TRUE),
+    medianl = median(l_numeric, na.rm = TRUE),
+    maxl = max(l_numeric, na.rm = TRUE),
+    numl = sum(Inquiry, na.rm = TRUE)
+  )
+
+print(group_summary)
+print(group_summary2)
+print(group_summary3)
+print(group_summary4)
+
+```
+```{r}
+full.model3 <- glm((Inquiry ~ Soph), data = testfirst, family = binomial())
+summary(full.model3)
+```
+
+```{r}
+
+fivenum(adm$HH..)
+fivenum(adm$Density)
+
+adsdas <- adm %>% 
+  mutate(
+    HH_numeric = as.numeric(as.character(HH..), na.rm = TRUE),  
+    income_group = ntile(HH_numeric, 5)             
+  )
+
+adsdasds <- adsdas %>% 
+  mutate(
+    Den_numeric = as.numeric(as.character(Density)),  
+    Density_group = ntile(Den_numeric, 5)             
+  )
+group_summary <- adsdasds %>%
+  group_by(income_group) %>%
+  summarise(
+    count = n(),
+    min_income = min(HH_numeric, na.rm = TRUE),
+    median_income = median(HH_numeric, na.rm = TRUE),
+    max_income = max(HH_numeric, na.rm = TRUE),
+    num_inquiry = sum(Inquiry, na.rm = TRUE)
+  )
+
+group_summary2 <- adsdasds %>%
+  group_by(Density_group) %>%
+  summarise(
+    count = n(),
+    min_Density = min(Den_numeric, na.rm = TRUE),
+    median_Density = median(Den_numeric, na.rm = TRUE),
+    max_Density = max(Den_numeric, na.rm = TRUE),
+    num_inquiry = sum(Inquiry, na.rm = TRUE)
+  )
+print(group_summary)
+print(group_summary2)
+```
+

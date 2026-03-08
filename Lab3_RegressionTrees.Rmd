@@ -1,0 +1,197 @@
+---
+title: "Lab 3: Regression Trees"
+author: Jun Kang, Brandy
+date: 2025-02-04
+output:
+  html_document: default
+  pdf_document: default
+---
+
+
+## Introduction
+
+In this lab, we will use bike rental data from a bike rental company in Washington D.C. The data set includes information about the total number of bikes rented each day over the course of two years. It also includes information about the season, the day of the week, the weather, and which days were holidays. Our primary interest will be in predicting the number of bike rentals on a particular day (`cnt`) using the other predictors. More details about the data set are included in the file `bike_data_readme.txt.`
+
+## Regression Trees
+
+As usual, the first thing that we would like to do is to split our data into a `test` and `train` set. For this data set, we want to make certain that we have an equal representation of days and seasons. So, we should randomly sample to obtain our test and train sets (instead of just splitting first 80% and last 20%).
+
+
+
+1) Download the data contained in the file `bike_data.csv`. Using the `sample` function, randomly select 80% of the rows to create the `train` set and put the rest of the data in the `test` set. **Don't forget to set the seed if you want to be able to reproduce your results.**
+
+
+```{r include=FALSE}
+#You can load any packages you need here
+library(dplyr)
+library(ggplot2)
+library(rpart)
+library(rpart.plot)
+```
+
+
+```{r}
+bike <- read.csv("bike_data.csv", row.names = 1)
+set.seed(123)
+ts = 0.8
+index <- sample(1:dim(bike)[1], replace = FALSE, ts*dim(bike)[1] ) 
+train <- bike[ index, ] 
+test <- bike[-index, ] 
+```
+
+ 
+
+Before we build a fancy model, it's helpful to understand our data and to have a simple baseline model for comparison. 
+
+2) What do you think will be the most important variables in the data set for determining how many bikes will be rented on a given day? Why? 
+
+<span style="color:blue">
+Temperature, people would less likely to rent the bike if the temperature is very high or low. 
+Weather may be also important because if the weather is bad less people would rent the bike.
+</span>
+
+3) Create a histogram of the number of bikes rented per day in your training set.
+
+```{r}
+hist(train$cnt)
+```
+
+
+4) Consider the simple baseline model that always predicts the mean number of bikes rented in the training set as the number of bikes that will be rented on any day. Determine the  _root mean square error_ of this model when applied to the test set and print this value here.
+
+
+```{r}
+sqrt(mean((mean(train$cnt)-train$cnt)^2))
+```
+
+The root mean square error is on the same scale as our original data and gives us a sense of how accurate our model is. Looking at the histogram, our root mean square error is about 40% of the median number of bikes rented on a given day. Hopefully, we can reduce this error using a regression tree.
+
+
+5) Create a regression tree called `reg_tree` that predicts the number of bikes that will be rented on a given day using all the predictors in the data set. Use the `rpart` function from the `rpart` package and the default parameters (you don't need to specify these, but I put them here for convenience). This function will automatically recognize if you are trying to predict a categorical or numerical response variable and will build either a classification or regression tree respectively. Plot your tree below using `rpart.plot().`
+
+
+```{r}
+reg_tree <- rpart(cnt ~ . , #the dot means use all predictors
+                  , minsplit = 20
+                  , minbucket = 6
+                  , cp = 0.01
+                  , data = bike)
+rpart.plot(reg_tree)
+```
+
+
+6) Based on your tree, which variable do you think is most important for determining the number of bikes rented each day? Does this agree with your answer from earlier?
+
+<span style="color:blue">
+Temperature is the most important variable since it is at the top. This agrees with my earlier answer.
+</span>
+
+
+7) In a simple linear model $Y = \beta_1X + \beta_0$, two different values of $X$ will always yield different values for the response variable $Y$. Thus, a linear model can make infinitely many predictions depending on the input. How many different predictions are possible from your regression tree model? Why?
+
+
+<span style="color:blue">
+Since the regression tree model has 9 terminal nodes, 9 different predictions are possible from the model.
+</span>
+
+
+
+8) Use your regression tree to create a vector of predictions for the number of bikes that are rented each day in the `test` set. How many unique entries are there in this vector? Does this agree with your answer to the previous question?
+
+```{r}
+#table(predict(reg_tree, newdata = test))
+n_distinct(predict(reg_tree, newdata = test))
+```
+
+<span style="color:blue">
+There are 11 unique entries, which is different from the result of the previous question.
+</span>
+
+
+9) Compute the _root mean squared error_ for your regression tree model applied to `test`. Print this value here. How does this compare to the baseline model?
+
+```{r}
+p1 <- predict(reg_tree, newdata = test)
+sqrt(mean((p1-test$cnt)^2))
+```
+
+<span style="color:blue">
+954.1517. Previously, the root mean squared error of the simple baseline model was 1914.261, but this model yields the MSE of 954.1517, which is much lower.
+</span>
+
+## Cross-validation
+
+This regression tree model is much better than the baseline model, but we may be able to build an even better regression tree. We would like to build a regression tree that is complex enough to capture all of the relationships in our data, but not so complex that we overfit our training data. To accomplish this, we would like to `tune` the parameters of our model using cross validation to arrive at the model with the best predictive accuracy on a test set of data.
+
+The `rpart` package automatically cross validates when you build your tree in order to tune the `cp` parameter. Uncomment the code below to view the results of this cross validation.
+
+
+```{r}
+par(mfrow=c(1,2))
+rsq.rpart(reg_tree) #plots of Rsquared and cross-validated error
+```
+
+
+The `rel error` reported in this table is the relative error ($1 - R^2$) of each regression tree model on the training data. Uncomment the code below to get the relative error for your regression tree on training set (called `train`)--you should see this value in the "rel error" column above. The "xerror" column gives you the mean relative error on the test sets during cross validation. 
+
+```{r}
+# The code below computes the relative error for your model evaluated on the training set.
+
+pred <- predict(reg_tree, newdata = train) #predictions from your reg_tree model
+ss_res <- sum((pred- train$cnt)^2) #sum of square of residuals from your reg_tree
+ss_tot <- sum((mean(train$cnt) - train$cnt)^2) #total sum of squares from the training data
+relerror.train <- ss_res/ss_tot; relerror.train #relative error
+```
+
+
+### Tuning and Pruning
+
+We have a few methods for tuning the complexity parameter and deciding which value gives us the "best" tree. A couple of options are:
+
+1. Simply choose the tree that minimizes `xerror` during cross validation.
+2. Choose the tree that balances minimizing `xerror` against the size of the tree.
+
+Method 2 may be preferable if the tree that minimizes `xerror` is large and there is a tree with only slightly higher `xerror` that is much smaller and easier to interpret. 
+
+Once you have chosen a value for the complexity parameter, you can use the `prune` function to get a smaller tree. 
+
+
+10) Use the prune function below to prune your tree so that it has exactly two splits (or as close as you can get to exactly two splits). Display your pruned tree below. 
+
+```{r}
+pruned <- prune(reg_tree, cp = 0.06) #set cp equal to the cp value of the tree you're choosing
+rpart.plot(pruned)
+```
+
+
+
+11) We might be able to get a tree with lower `xerror` if we first start with a larger tree. Adjust the parameters `minsplit`, `minbucket`, and `cp` to get a BIG tree with at least 100 splits and display the cross validation table and graphs for this tree. How many splits would you choose for pruning your big tree using Method 1? How many splits would you choose for pruning using Method 2 and why?
+
+```{r}
+#reg_tree <- rpart(cnt ~ . , #the dot means use all predictors
+#                  , minsplit = 20
+#                  , minbucket = 6
+#                  , cp = 0.01
+#                  , data = bike)
+#rpart.plot(reg_tree)
+
+big_tree <- rpart(cnt ~ .  
+                  , minsplit = 5,  
+                  , minbucket = 2  
+                  , cp = 0.001
+                  , data = train)     
+
+rpart.plot(big_tree)
+
+par(mfrow=c(1,2))
+rsq.rpart(big_tree)
+```
+
+<span style="color:blue">
+Using Method 1, I will choose 19 splits because it has the lowest xerror of 0.48083. 
+Using Method 2, I will choose 7 splits because it has low xerror of 0.50898, which is close to the lowest value (0.48083), and also a small number of splits.
+</span>
+
+
+
+

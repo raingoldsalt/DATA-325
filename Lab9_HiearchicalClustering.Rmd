@@ -1,0 +1,202 @@
+---
+title: "Lab 9: Hiearchical Clustering"
+author: Jun Kang, Brandy
+date: 04-10-2025
+output:
+  html_document: default
+  pdf_document: default
+---   
+
+
+
+
+In this lab, we will explore the method of Hierarchical Clustering using two data sets compiled from Happy Planet Index and the U.S. Stock Market.
+
+
+```{r include=FALSE}
+#You can load any packages you need here
+library(dplyr)
+library(ggplot2)
+library(dendextend)
+library(colorspace)
+```
+
+## Hierarchical Clustering with the Happy Planet Data
+
+
+1) Load the `HPI.csv` data set posted on Moodle as `planet`. **Make sure that your data set does not include the row indices as a variable!** This dataset contains a selection of countries form the "Happy Planet Index" dataset. (A short codebook posted on Moodle if you want more information).
+
+
+```{r}
+#Load the data here
+planet <- read.csv("~/Downloads/DATA 325/HPI.csv", row.names = 1)
+```
+
+The first step in creating hierarchical clusters is to first determine the `distance` between every single country in our data set. To do this, we can use the `dist( )` function applied to our data set. Given a set of $n$ observations, the result is essentially an $n \times n$ matrix (or table) that stores all the distances between observations.
+
+2) Apply the `dist( )` function to the **numerical**  columns of `planet` to compute the pairwise Euclidean distance between countries (Euclidean is the default distance). Then apply `as.matrix( )` to the object you get from `dist()` to get the matrix of pairwise distances. What is the distance between between Thailand and the United States of America? 
+
+```{r}
+#Compute the pairwise distances here
+planet_num <- subset(planet, select = -c(Region))
+object <- dist(planet_num, method = "euclidean")
+matrix <- as.matrix(object)
+```
+<span style="color:blue">
+The distance between Thailand and the United States of America is 33213.9138.
+</span>
+
+
+
+After we have our distance matrix, we choose a linkage algorithm for combining clusters and then cluster our observations into a dendrogram. Use the code below to create the clusters and plot the dendrogram.  We'll use the default "complete" linkage algorithm.
+
+
+```{r}
+hc <- hclust(object, method = "complete")
+dend <- as.dendrogram(hc)
+plot(dend, horiz =  TRUE)
+```
+
+
+3) We can imagine cutting the dendrogram at various point to create different clusters. If we cut the dendrogram to create 4 clusters, which countries does Japan cluster with?
+
+<span style="color:blue">
+France, Kuwait, and Spain cluster with Japan.
+</span>
+
+
+Run the code below to conveniently color the branches of the tree based on the number of clusters you would like (and extract the clusters).
+
+```{r}
+## k is the number of clusters you want
+
+dend <- color_branches(dend, k = 4) 
+plot(dend, horiz =  TRUE)
+
+
+ct <- cutree(hc, 4)
+table(ct, rownames(planet))
+```
+
+4) We can also color the labels by some variable in our data set. Uncomment the code below to color the labels by `Region`. How well do you think the region variable corresponds to the clusters in the data? Do you see any other similarities between the countries in the same clusters?
+
+```{r}
+##Decide what your labels are
+
+labels <- as.factor(planet$Region)
+
+
+levs <- levels(labels)
+labels_colors(dend) <- rainbow_hcl(length(levs))[sort_levels_values(as.numeric(labels)[order.dendrogram(dend)])]
+leg <- levs[unique(as.numeric(labels)[order.dendrogram(dend)])]
+
+plot(dend, horiz =  TRUE)
+legend("topleft", legend = leg, fill = (rainbow_hcl(length(levs))))
+```
+
+<span style="color:blue">
+Region doesn't really correspond to the clusters. Some regions like Western Nations and Sub-Saharan Africa are grouped, but many other regions are scattered across different clusters. 
+
+There appears to be some relationship between the clusters and GDPperCapita. Countries with similar GDPperCapita are grouped together. 
+</span>
+
+
+
+### Scaling
+
+When we compute distances between observations using Euclidean distance, the scale of the variables matters. 
+
+
+5) Take a look at the variables in the Happy Planet Index data set. Which variables do you think is the most impactful for determining the clusters above? 
+
+```{r}
+# Code to look at dataset
+planet
+```
+
+
+<span style="color:blue">
+GDPperCapita appears to be the most impactful for determining the clusters above since it has the largest values.
+</span>
+
+
+
+6) Create a new distance matrix and dendogram using a _scaled_ version of the `planet` data set where each numeric variable has mean 0 and standard deviation 1. What differences do you notice between this dendrogram and the one you created in problem 4? 
+
+
+
+```{r}
+## PUT THE CODE TO BUILD YOUR TREE HERE AND PLOT IT 
+planet_num_scaled <- scale(planet_num)
+object2 <- dist(planet_num_scaled, method = "euclidean")
+matrix2 <- as.matrix(dist(planet_num_scaled, method = "euclidean"))
+
+hc2 <- hclust(object2, method = "complete")
+dend2 <- as.dendrogram(hc2)
+
+levs <- levels(labels)
+labels_colors(dend2) <- rainbow_hcl(length(levs))[sort_levels_values(as.numeric(labels)[order.dendrogram(dend2)])]
+leg2 <- levs[unique(as.numeric(labels)[order.dendrogram(dend2)])]
+
+plot(dend2, horiz =  TRUE)
+legend("topleft", legend = leg2, fill = (rainbow_hcl(length(levs))))
+```
+
+
+<span style="color:blue">
+After scaling the data, countries appear to be clustered based on regions. Sub-Saharan African countries are grouped closely, as are Western Nations and South Asian countries.
+</span>
+
+
+
+## Stock Market Data
+
+The `stock20.csv` data set contains the daily closing price for 20 different U.S. stocks dating back to 2007 as well as the `Sector` of the economy each stock belongs to. We would like to see which companies are similar to one another based on their stock prices. However, we already know that if we group companies in this way our dendrogram is going to group companies with high stock prices and companies with low stock prices together.
+
+To get more meaningful similarities between the companies, we want to see which companies have stock prices that _move together_. That is, we want the distance between them to be based on correlation.
+
+6) Download the `stock20.csv` data as `stocks` and create a $20 \times 20$ matrix `CC` that has the correlation **between each row** (not each column!). This is an unusual way of thinking about correlation, since we usually think of correlation as between variables not observations.
+
+```{r}
+#Download the data and compute correlation between the ros
+stocks <- read.csv("~/Downloads/DATA 325/stock20.csv", row.names = 1)
+stocks_num <- subset(stocks, select = -c(Sector))
+corr <- cor(t(stocks_num))
+cor_matrix <- as.matrix(corr)
+```
+
+We now want to turn these correlations (between -1 and 1) into a distance where highly correlated stocks are "close" together. To do this, we will simply subtract all the correlations from 1. We then convert the result into a distance object for building a dendrogram. Uncomment the code below to get the dendrogram colored by Sector. 
+
+```{r}
+
+## BUILD A DENDROGRAM 
+
+DD <- dist(1 - corr)
+hc <- hclust(DD)
+dend <- as.dendrogram(hc)
+```
+
+```{r}
+
+## PLOST THE DENDROGRAM WITH LABELS COLORED BY SECTOR
+labels <- as.factor(stocks$Sector)
+
+
+levs <- levels(labels)
+labels_colors(dend) <- rainbow_hcl(length(levs))[sort_levels_values(as.numeric(labels)[order.dendrogram(dend)])]
+leg <- levs[unique(as.numeric(labels)[order.dendrogram(dend)])]
+
+
+plot(dend, horiz =  TRUE)
+legend("topleft", legend = leg, fill = (rainbow_hcl(length(levs))))
+```
+
+7) Based on your correlation dendrogram, which sectors seem to appear often together in the clusters? 
+
+<span style="color:blue">
+Technology seems to appear often together in the clusters, as they are grouped closely in the dendrogram.
+</span>
+
+
+
+

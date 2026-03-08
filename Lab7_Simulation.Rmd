@@ -1,0 +1,208 @@
+---
+title: "Lab 7: Simulation"
+author: Jun Kang, Jerry
+date: 03-13-2025
+output:
+  html_document: default
+  pdf_document: default
+---
+
+
+# Introduction
+
+Statistical models and simulations can be used to make predictions about complicated systems with many interdependent predictors. For example, during U.S. presidential elections, news agencies will report probabilities of different electoral outcomes. Even during the middle of a professional sports broadcast, you will often see the probability of each team winning based on the current state of the game. In both cases, these probabilities are determined by constructing a model of the system and exploring possible outcomes through repeated simulation.
+
+
+In this lab, we will see how to use R to perform simulations to model some random events.
+
+
+```{r include=FALSE}
+#You can load any packages you need here
+library(dplyr)
+library(ggplot2)
+```
+
+
+# Simulation
+
+R has many built-in functions which make it easy to generate samples from various distributions. For example, you can get a vector of `100` samples from a normal distribution with mean `0` and standard deviation `1` using the code `rnorm(n = 100, mean = 0, sd = 1)`. Similarly, there are functions like `rpois()` and `rchisq()` for taking random samples from the Poisson and chi-square distribution.
+
+Saturday, March 15, Nottingham Forest will take on Ipswich town in the English Premier League. In the first 28 games this season, Nottingham Forest have scored 45 goals and Ipswich Town have scored 26 goals. 
+
+1) Assume that the number of goals each team scores in a game is a random sample from a Poisson distribution with mean given by their average goals per game this season. Assuming the number of goals the two teams score are independent, simulate 10000 matches between Nottingham Forest and Ipswich Town. What is the probability of a Nottingham Forest win, draw, and loss?
+
+```{r}
+#Your simulation here
+set.seed(1)
+
+meanNF <- 45/28
+meanIT <- 26/28
+
+goalNF <- rpois(n = 10000, lambda = meanNF)
+goalIT <- rpois(n = 10000, lambda = meanIT)
+
+sim_match <- data.frame(goalNF = goalNF, goalIT = goalIT)
+
+prediction <- ifelse(sim_match$goalNF > sim_match$goalIT, "win", ifelse(sim_match$goalNF == sim_match$goalIT, "draw", "lose"))
+
+pred_table <- table(prediction)
+prop.table(pred_table)
+```
+<span style="color:blue">
+Win: 53%
+Draw: 25%
+Lose: 21%
+</span>
+
+
+As a reference, the current odds on various betting websites for these three outcomes are about 48%, 27%, and 25%.
+
+
+We have already seen in other labs that we can use the `sample` function to randomly sample from a vector of outcomes. We can also weight the probabilities in a vector of outcomes. For example, 31% of Wooster students are from Ohio. The following code can be used to approximate the probability that 5 randomly selected Wooster students are all from Ohio.
+
+```{r}
+set.seed(8675309)
+
+S <- sample(x = c(0, 1)
+           , size = 5*10000
+           , prob = c(.69, .31)
+           , replace = TRUE)
+
+Samples <- matrix(S, nrow = 10000, ncol = 5)
+row_sums <- apply(Samples, MARGIN = 1, sum)
+
+mean(row_sums == 5)
+```
+
+Of course, we know from probability theory that the actual probability is exactly $0.31^5 = 0.0028629$.
+
+2) If you roll two fair dice, what is the probability that the sum of the outcomes will be strictly less than 6? (Hint: If you haven't thought about these recently, think of how many of the 36 possible outcomes result in a sum of less than 6).
+
+<span style="color:blue">
+The probability is 10/36 = 5/18.
+</span>
+
+
+
+3) Simulate rolling two dice 10000 times. For what proportion of your rolls is the outcome less than 6? (You can copy and modify the student code above).
+
+```{r}
+set.seed(2)
+
+S <- sample(x = c(1, 2, 3, 4, 5, 6)
+           , size = 2*10000
+           , prob = c(1/6, 1/6, 1/6, 1/6, 1/6, 1/6)
+           , replace = TRUE)
+
+Samples <- matrix(S, nrow = 10000, ncol = 2)
+row_sums <- apply(Samples, MARGIN = 1, sum)
+
+mean(row_sums < 6)
+```
+
+<span style="color:blue">
+The proportion is 0.2853.
+</span>
+
+Random simulation can sometimes be used in non-random situations. One classic example involves estimating the value of $\pi$. 
+
+4) Write code to choose $n$ random points within the unit square (i.e., points $(x,y)$ with $-1 \leq x \leq 1$ and $-1 \leq y \leq 1$ ). The R function `runif(n,a,b)` will choose $n$ points uniformly at random from the interval $[a,b]$. Plot your points in the plane colored by whether are not they are inside the unit circle or outside the unit circle.(Recall: Points inside the unit circle are ones for which $x^2 + y^2 \leq 1$
+
+```{r}
+set.seed(314)
+x <- runif(999999, -1, 1)
+y <- runif(999999, -1, 1)
+plot(x, y, col = ifelse(x^2+y^2 < 1, "red", "green"))
+```
+
+
+5) Use your simulation from above to estimate $\pi$. (Hint: think about what percentage of these points lie within the unit circle $x^2 + y^2 \leq 1$ and how this relates to $\pi$). You might try to rerun the code above with a larger value of $n$ to get a better estimate. **Write your estimate for $\pi$ below.** 
+
+```{r}
+#Calculuate your estimate for pi
+inside <- ifelse(x^2+y^2 < 1, "true", "no")
+prop.table(table(inside))
+```
+
+<span style="color:blue">
+The area of the circle is pi, and the area of the square is 4. Therefore, the ratio of the area of the circle to the area of the square is pi to 4. Thus, the probability of "true" * 4 = pi. 0.7850198*4 = 3.140079.
+</span>
+
+
+A famous problem in combinatorial probability is commonly called the birthday problem. It involves finding the probability that, among a group of $m$ people, _at least_ two will share the same birthday. Typically, it is assumed that all 365 days of the year are equally likely (and February 29, or “Leap Day”, is ignored entirely--which means no candy from Leap Day William).
+
+6) Use simulation and R to estimate the probability of at least two people sharing a birthday among a group of $5$ individuals. What is your estimate? (Hint: You might find it useful to use the `unique` function).
+
+```{r}
+set.seed(1984)
+
+count <- 0
+
+for (i in 1:10000) {
+  birthdays <- sample(c(1:365), 5, replace = TRUE)
+  if (length(unique(birthdays)) < 5) {
+    count <- count + 1 
+  }
+}
+
+probability <- count / 10000 
+print(probability)
+
+```
+
+<span style="color:blue">
+The estimate is 0.0267. 2.7%.
+</span>
+
+
+7) Use simulation and R to estimate the probability of at least two people sharing a birthday among a group of $m$ individuals. Use enough simulations so that the output appears to vary smoothly as $m$ increases. What is the smallest value of $m$ that makes the probability at least one-half? If you haven't seen this problem before, the answer is surprising!
+
+(Hint: It's probably easiest to do this with a for loop, but you could also do it "manually" by checking different values of $m$. Either way, make sure to save the values for the plot in the next question).
+
+
+```{r}
+set.seed(616)
+
+probabilities <- vector(mode = "numeric", length = 50)  
+smallestm <- 0 
+
+for (m in 2:10000) {
+  count <- 0  
+
+  for (i in 1:10000) {
+    birthdays <- sample(c(1:365), m, replace = TRUE)
+    if (length(unique(birthdays)) < m) {
+      count <- count + 1
+    }
+  }
+
+  probabilities[m] <- count / 10000 
+    
+  if (probabilities[m] >= 0.5) {
+    smallestm <- m
+    break
+  }
+}
+
+print(smallestm)
+
+```
+
+
+<span style="color:blue">
+The smallest value of m that makes the probability at least one-half is 23.
+</span>
+
+
+8) Create a plot with the values of $m$ on the $x$-axis and the probabilities on the $y$-axis. 
+
+```{r}
+#Your plot here
+plot(2:23, probabilities[2:23], col = "green")
+abline(h = 0.5, col = "red")
+```
+
+
+
+
+  

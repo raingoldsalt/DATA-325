@@ -1,0 +1,201 @@
+---
+title: "Lab 5: Random Forests"
+author: Jun Kang, Saugat
+date: 02-13-2025
+output:
+  html_document: default
+  pdf_document: default
+---
+
+
+# Introduction
+
+In this lab, we will practice using the random forest method for classification. In addition, we will talk more about _cross validation_ and _parameter tuning._
+
+
+We will be using the famous Titanic data set which includes data for many passengers on the Titanic, including whether or not they survived. The files have already been cleaned up a bit for you and are split into testing and training sets available on Moodle. The variables in the data set record data for each of the passengers, including:
+
+* Whether the passenger survived (1) or died (0)
+* Sex
+* Age (NA if unknown)
+* Siblings/spouses on board
+* Parents/children on board
+* Fare paid
+* Port of Embarkation (either Cherbourg, Queenstown, or Southhampton).
+
+# Random Forest Lab
+
+```{r include=FALSE}
+#You can load any packages you need here
+library(dplyr)
+library(ggplot2)
+library(rpart)
+library(rpart.plot)
+library(caret)
+library(randomForest)
+```
+
+
+As usual, let's start with some simple exploratory data analysis and make some reasonable conjectures about who might have survived the Titanic.
+
+1) Load the two data sets. If using `read.csv`, specify `row.names = 1` so that you do not get a variable indicating the row indices. Based on the characteristics above, which two features do you think are going to be most important for predicting who survives? Give a brief justification for each.
+
+```{r}
+test <- read.csv("Titanic_test.csv", row.names = 1)
+train <- read.csv("Titanic_train.csv", row.names = 1)
+```
+
+<span style="color:blue">
+Sex and Age. Since women and children were boarded onto lifeboats first, gender and age are going to be the two most important variables.
+</span>
+
+2) In the training data set, what percentage of the male passengers survived? What percentage of the female passengers survived? 
+
+```{r}
+table(train$Sex, train$Survived)
+```
+
+<span style="color:blue">
+Male: 89/465 = 0.19
+Female: 185/246 = 0.75
+</span>
+
+
+There are some missing age values in the testing and training data sets. One option would be to just toss out all of this data, but you can lose a lot of data this way. Another approach is to _impute_ the missing data. This means that we just fill in a best guess for each missing data point in the test and train sets. 
+
+3) Replace all of the missing age values in **both** the test and train sets with the median age of **all** the passengers for which age data is available in both data sets. 
+
+```{r}
+median_age <- median(c(train$Age, test$Age), na.rm = TRUE)
+train$Age[is.na(train$Age)] <- median_age
+test$Age[is.na(test$Age)] <- median_age
+```
+
+
+4) Build a classification tree on the training set to predict who will survive. (You might need to convert the `Survived` column of both the test and train sets to a factor column using `as.factor()`). Plot your classification tree below.
+
+
+```{r}
+train$Survived <- as.factor(train$Survived)
+test$Survived <- as.factor(test$Survived)
+tree_model <- rpart(Survived ~ ., 
+                    data = train, 
+                    method = "class", 
+                    minsplit = 20,
+                    cp = 0.01)
+rpart.plot(tree_model)
+```
+
+5) Apply your model to the test set to predict who will survive. Print the confusion matrix below. What is the error rate of this tree model?
+
+
+```{r}
+test$prediction <- predict(tree_model, newdata = test, type = "class")
+table(test$Survived,test$prediction)
+```
+<span style="color:blue">
+(22+11)/178 = 0.185
+</span>
+
+
+
+## Random Forests
+
+One way to reduce the variance of a decision tree model is through _bootstrap aggregation_ or _bagging_. This involves building many decisions trees on bootstrapped samples of the data and then getting predictions by aggregating the predictions from all the trees (averaging predictions for regression trees or letting the trees "vote" for classification trees). To build a _random forest_, we follow the same procedure, only when building each tree, we only consider a random subset of our predictors for each split (the _random_ part of the random forest). 
+
+6) To build a random forest for the Titanic data set, 
+* Uncomment the code below that uses functions from the `randomForest` package loaded above.   
+* Put in your training data as the data set.
+* Choose the number of factors to consider at each step by specifying `mtry` (between 1 and 7 makes sense since we have 7 factors).
+* Choose the number of trees to build by specifying `ntree`. 
+
+If you do not specify the number of trees, the default is 500! In general, the predictive accuracy improves as you increase the number of trees, but only up to a certain point. 
+
+
+```{r}
+rf_model <- randomForest(Survived ~ .
+                  , data = train
+                  , mtry = 7
+                  , ntree = 500
+                  , importance = TRUE
+                  , type = "class")
+rf_model
+```
+
+
+One appealing aspect of a random forest approach is that it inherently determines which factors are valuable (without requiring a preliminary factor selection process). For this reason, it is generally not necessary to restrict the variable set ahead of time to avoid overfitting. 
+
+7) Uncomment the code below to view the variable importance for the model above. Does this ranking of important factors agree with your initial impressions from Problem 1?
+
+
+```{r}
+varImpPlot(rf_model)
+```
+
+<span style="color:blue">
+According to two charts, Sex is ranked first in both measures, so it appears to be the most important factor. In MeanDecreaseAccuracy, Pclass is second, and in MeanDecreaseGini, Age is second. 
+
+The ranking aligns with the prediction to some extent
+</span>
+
+
+The importance of each factor is determined by the percentage increase in either accuracy or the GINI index when that factor is excluded during the tree building process.
+
+
+## Cross Validation and Parameter Tuning
+
+
+Many predictive models have parameters that we can change, or _tune_, to get better predictions. As we have seen, we can change the $K$ in $K$-nearest neighbors or the complexity parameter ($cp$) in a decision tree to get different models. To tune a parameter, we evaluate different values of that parameter through cross validation. For each candidate value of the parameter, we:
+
+1. Split our data into train and test sets.
+2. Build our model on the train set.
+3. Find the error of our model when applied to the test set.
+4. Repeat (1)-(3) many times and average the errors to get a sense of how our model performs for each parameter.
+5. Choose the parameter that gives us the lowest average error.
+
+There are a lot of packages in R with functions for automatic parameter tuning. Probably the easiest function for tuning a random forest model is the `train` function from the `caret` package (installed above). For tuning a random forest model, we are mostly interested in finding the best value of `mtry`, the number of variables used at each split when building the trees.
+
+8) Uncomment the code below to obtain a tuned random forest model. The `train()` function will automatically perform $k$-fold cross-validation with the selected values of `mtry` and save the best model as `tuned_model`.
+
+
+```{r}
+control <- trainControl(method='repeatedcv', 
+                        number=10, #number of "folds" to divide the data set into 
+                        repeats=3, #number of times to do the cross validation
+                        search = 'random')
+
+tuned_model <- train(  x = train[ , 2:8] # the data set of predictor variables
+                     , y = train$Survived # the response variable
+                     , tuneGrid = data.frame(mtry = 1:7) #different values for mtry, the number of variables to use for each split
+                     , ntree = 500 
+                     , method = "rf"
+                     ,  trControl = control
+)
+
+print(tuned_model)
+```
+As noted above, generally more trees improves performance of a random forest, but only up to a point. As you increase the number of trees, you will also increase the time your model takes to tune and train. Try a few different values of `ntree`. When you have your best model, use it in the `predict` function to predict who will survive in `Titanic_test` (you need to specify `type = raw` to get class predictions with predict and a random forest model).
+
+9)  Print your confusion matrix and report the error rate here.
+
+```{r}
+a<-predict(tuned_model, newdata=test, type="raw")
+table(a, test$Survived)
+```
+
+<span style="color:blue">
+(18+12)/178=0.169
+</span>
+
+
+10) Suppose you wanted to build a classic like you would get from `rpart` but using the `randomForest()` function. How would you adjust the parameters of `randomForest()` to achieve this?
+
+<span style="color:blue">
+We need to change the value of ntree into 1 because rpart() creates a single decision tree.
+We also need to change mtry into the number of variables we have. When we are using randomForest(), it selects variables randomly. To avoid this, we have to put all variables into randomForest().
+</span>
+
+
+
+
+

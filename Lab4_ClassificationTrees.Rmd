@@ -1,0 +1,175 @@
+---
+title: "Lab 4: Classification Trees"
+author: Jun Kang
+date: 2025-02-06
+output:
+  html_document: default
+  pdf_document: default
+---
+
+
+
+In this lab, we will again be working with the `iris` data set contained in the `datasets` package in R. Our goal will be to classify the species of iris based on other predictors, so we will be building classification trees. Classification trees work very similarly to regression trees, with a couple of minor differences. 
+
+
+## Classification Trees
+
+
+
+1) Import the `iris` data set and use random sampling to create a `train` set consisting of 60% of the data and a  `test` consisting of the remaining 40% of the data. 
+
+
+```{r include=FALSE}
+#You can load any packages you need here
+library(dplyr)
+library(ggplot2)
+library(rpart)
+library(rpart.plot)
+```
+
+
+```{r}
+data("iris")
+set.seed(100)
+ts = 0.6
+index <- sample(1:dim(iris)[1], replace = FALSE, ts*dim(iris)[1] ) 
+train <- iris[ index, ] 
+test <- iris[-index, ] 
+```
+
+
+2) Create a scatterplot of `Petal.Length` versus `Sepal.Width` colored by `Species` using the data in `train`. Notice that these are different traits than we used in the KNN lab.
+
+```{r}
+ggplot(data = train) + geom_point(aes(x = Petal.Length, y = Sepal.Width, col = Species))
+```
+
+
+
+3) Based on your scatter plot, determine two simple linear separators that you can use to classify the observations in `test`. A linear separator is just a splitting rule like "Sepal Width > 5.0." Use your two rules to construct a vector of predictions for the test set. (Remember, you can use the logical operators `<`, `>`, `&` (and), `|` (or)  to subset vectors in R.) 
+
+
+```{r}
+test$pred <- case_when(test$Petal.Length < 2.5 ~ "setosa", test$Sepal.Width < 2 * test$Petal.Length - 7 ~ "virginica", .default = "versicolor")
+```
+
+
+4) To get a sense of how good your simple model predictions are, use the `table` function in R to create a confusion matrix. What is the _misclassification rate_ for your model (the proportion of data points misclassified)?
+
+```{r}
+table(test$Species, test$pred)
+```
+<span style="color:blue">
+3/60 = 0.05, 5%
+</span>
+
+Your simple linear separators were probably fairly successful at making predictions. Again, this is because the `iris` data set just isn't that challenging. For more challenging data sets, we will want R to search for the best linear separators and to build us a _classification tree_. For this, we will again use the `rpart` package and the same syntax we used for regression trees. 
+
+5) Use the `train` set to create a classification tree that predicts `Species` as a function of the `Sepal.Width` and `Petal.Length` and print your tree below.
+
+
+```{r}
+cl_tree <- rpart(Species ~ Sepal.Width + Petal.Length
+                 , data = train)
+rpart.plot(cl_tree)
+```
+
+
+
+6) Use your classification tree and `predict` (with `type = class`) to classify the species in the test set. Print the confusion matrix and the misclassification rate. Did this improve on the simple model you built with two predictors?
+
+
+```{r}
+test$prediction <- predict(cl_tree, newdata = test, type = "class")
+table(test$Species, test$prediction)
+```
+
+<span style="color:blue">
+4/60 = 0.067. Ours was slightly better.
+</span>
+
+If you specify `type = "prob"` in the `predict` function, rather than just getting a prediction of class you will get a vector that specifies the probability that each data point belongs to each of the classes. For example, your model might classify a point as belonging to "virginica" (class 3), but using "prob" the model might tell you it belonged to each of the three classes with probabilities 0.01, 0.09, and 0.90. Suppose this point actually belonged to "versicolor" (class 2). Your model predicted there was a 9% chance of this misclassification occuring--that is, that this point would be misclassified as "virginica" when it was actually "versicolor." 
+
+7. Obtain probabilistic predictions for your model on the test set. For each misclassification you got in the previous problem, your model predicts the probability that this misclassification occured. What misclassification had the lowest probability according to your model? What was the probability reported for this misclassification?
+
+```{r}
+predict(cl_tree, newdata = test, type = "prob")
+```
+<span style="color:blue">
+_YOUR ANSWER HERE._worst prediction
+</span>
+
+
+8. To avoid working with long latin names like "versicolor," we decide to add a vector to the iris data set that records the species as 1, 2, and 3. Now we build a classification tree using the new `simpleSpecies` vector. Uncomment the code below to view this tree. Is it possible to determine the misclassification rate for this tree? Why or why not?
+
+
+```{r}
+#train$simpleSpecies <- as.numeric(train$Species)
+#head(train$simpleSpecies)
+#strange_tree <- rpart(simpleSpecies ~ Sepal.Width + Petal.Length, data = train)
+#rpart.plot(strange_tree)
+```
+
+
+<span style="color:blue">
+
+</span>
+
+## Decision Boundaries
+
+The classification trees for the iris data set are kind of boring since this is an easy classificatin problem.To get a better sense of what the _decision boundaries_ fromclassification trees might like, we'll try a more interesting example.
+
+Consider the simulated data set below. We randomly generate points in the grid $[0,1] \times [0,1]$ and split these points into two classes ("1" and "2")  based on whether they are above or below the line $y = x$. These points are stored in the data frame `DFsim`.
+
+```{r }
+set.seed(1)
+ss <- 30000
+x1 <- runif(ss, min = 0, max = 1)
+x2 <- runif(ss, min = 0, max = 1)
+class <- rep(1 , ss)
+class[x1 > x2] <- 2
+DFsim <- data.frame(x1 = x1, x2 = x2, CL = as.factor(class) )
+```
+
+9) Create a scatterplot of the points in `DFsim` colored by class. 
+```{r}
+ggplot(data = DFsim) + geom_point(aes(x=x1, y=x2, col=CL))
+```
+
+
+10) Build a classification tree on `DFsim` that predicts `class` as a function of `x1` and `x2` using the default parameters in `rpart`. Apply your model to predict the class of each point in `grid` and display the points in `grid` below colored by your predictions to visualize the decision boundary. 
+
+
+```{r}
+# grid points from [0,1] x [0,1]
+g1 <- rep((1:100)*(1/100), 100)
+g2 <- rep((1:100)*(1/100), each = 100)
+grid <- data.frame(x1 = g1
+                   , x2 = g2)
+class_tree <- rpart(CL ~., data = DFsim)
+pred <- predict(class_tree,newdata = grid, type = "class")
+grid$class <- pred
+ggplot(data = grid, aes(g1, g2), )+geom_point(aes(color=class), inherit.aes = TRUE)
+```
+
+
+11) Just as with regression trees, you can adjust the parameters `minbucket`, `minsplit`, and `cp` to control the size of your classfication tree. Build a "big" tree with at least 15 splits and display the decision boundary below. Which decision boundary do you prefer, this one or the one from the previous question?
+```{r}
+class_tree2 <- rpart(CL ~., 
+                     minbucket = 2,
+                     minsplit = 1,
+                     cp = 0.0000000001,
+                     data = DFsim, method = "class")
+rpart.plot(class_tree2)
+pred2 <- predict(class_tree2,newdata = grid, type = "class")
+grid$classs <- pred2
+ggplot(data = grid, aes(g1, g2), )+geom_point(aes(color=classs), inherit.aes = TRUE)
+```
+
+
+<span style="color:blue">
+_YOUR ANSWER HERE._
+</span>
+
+
+
